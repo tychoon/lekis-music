@@ -80,6 +80,10 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
   generate: true
+  # 本机 macOS 27.3 的 sandbox-exec 被系统禁用，Xcode 无法解析 SwiftPM 包；
+  # 该工程走 CocoaPods 路径，避免未来 Flutter 版本默认启用 SPM。
+  config:
+    enable-swift-package-manager: false
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

@@ -31,6 +31,7 @@ import 'package:lekis/src/features/sources/sources_page.dart';
 import 'package:lekis/src/layout/window_size.dart';
 import 'package:lekis/src/platform/android_home_widget.dart';
 import 'package:lekis/src/platform/file_drop.dart';
+import 'package:lekis/src/platform/touch_bar.dart';
 import 'package:lekis/src/theme/tokens.dart';
 
 import 'destinations.dart';
@@ -209,32 +210,34 @@ class _AppShellState extends ConsumerState<AppShell> {
       onPopInvokedWithResult: _onSystemBack,
       // Starts Connect once (listen + advertise + browse) and shows the
       // pairing code when another device asks to pair with this one.
-      child: FileDropHost(
-        child: DesktopLyricsRuntimeHost(
-          child: ConnectRuntimeHost(
-            child: switch (mode) {
-              ShellChromeMode.bottomBar => _BottomBarLayout(
-                current: _current,
-                onSelected: _select,
-                content: content,
-              ),
-              ShellChromeMode.sideTabs => _SideTabsLayout(
-                current: _current,
-                onSelected: _select,
-                position: navPos,
-                content: content,
-              ),
-              ShellChromeMode.rail => _RailLayout(
-                current: _current,
-                onSelected: _select,
-                content: content,
-              ),
-              ShellChromeMode.sidebar => _SidebarLayout(
-                current: _current,
-                onSelected: _select,
-                content: content,
-              ),
-            },
+      child: TouchBarRuntimeHost(
+        child: FileDropHost(
+          child: DesktopLyricsRuntimeHost(
+            child: ConnectRuntimeHost(
+              child: switch (mode) {
+                ShellChromeMode.bottomBar => _BottomBarLayout(
+                  current: _current,
+                  onSelected: _select,
+                  content: content,
+                ),
+                ShellChromeMode.sideTabs => _SideTabsLayout(
+                  current: _current,
+                  onSelected: _select,
+                  position: navPos,
+                  content: content,
+                ),
+                ShellChromeMode.rail => _RailLayout(
+                  current: _current,
+                  onSelected: _select,
+                  content: content,
+                ),
+                ShellChromeMode.sidebar => _SidebarLayout(
+                  current: _current,
+                  onSelected: _select,
+                  content: content,
+                ),
+              },
+            ),
           ),
         ),
       ),

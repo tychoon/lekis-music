@@ -19,6 +19,10 @@ class MainFlutterWindow: NSWindow, NSDraggingDestination {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    // Touch Bar 歌词条与 Flutter 引擎共用同一个 binaryMessenger；AppKit 对象只在主线程创建。
+    LekisTouchBarController.shared.attach(
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+
     let channel = FlutterMethodChannel(
       name: "dev.lekis/video",
       binaryMessenger: flutterViewController.engine.binaryMessenger)
