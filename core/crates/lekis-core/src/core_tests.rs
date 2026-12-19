@@ -231,6 +231,60 @@ fn jellyfin_lyrics_flow_retries_without_duplicate_versions() -> Result<()> {
     Ok(())
 }
 
+/// 旧版把 GBK/Big5 侧车按 UTF-8 有损解码后写进了 `lyrics` 表：
+/// 升级后读取这首歌时应自动清掉坏缓存并按修复后的编码重读侧车。
+#[test]
+fn heals_garbled_gbk_sidecar_cache() -> Result<()> {
+    let (core, root, _, _, rt) = core_with_local_tracks("lyrics-encoding", &["游车河.flac"])?;
+    let text = "[ti:游车河]\n[00:00.93]細個嘅老友到晒 個個都肚腩大\n";
+    let (encoded, _, _) = encoding_rs::GB18030.encode(text);
+    std::fs::write(root.join("music/游车河.lrc"), &*encoded)?;
+
+    rt.block_on(async {
+        let rows = core
+            .list_tracks(TrackQuery {
+                sort: TrackSort::Title,
+                offset: 0,
+                limit: 10,
+            })
+            .await?;
+        let id = rows[0].id;
+        core.services
+            .library
+            .save_lyrics(
+                id,
+                Lyrics {
+                    source: "sidecar".into(),
+                    content: "[00:00.93]\u{fffd}\u{fffd}\u{fffd}".into(),
+                    format: LyricsFormat::Lrc,
+                    confidence: 1.0,
+                    offset_ms: 0,
+                },
+            )
+            .await?;
+
+        let fixed = core.lyrics(id).await?.expect("歌词应被重新读取");
+        assert!(!fixed.content.contains('\u{fffd}'), "实际: {}", fixed.content);
+        assert!(
+            fixed.content.contains("細個嘅老友到晒"),
+            "实际: {}",
+            fixed.content
+        );
+        let active = core
+            .services
+            .library
+            .active_lyrics(id)
+            .await?
+            .expect("缓存应已更新");
+        assert_eq!(active.content, fixed.content);
+        Ok::<_, LekisError>(())
+    })?;
+
+    drop(core);
+    let _ = std::fs::remove_dir_all(root);
+    Ok(())
+}
+
 #[test]
 fn lyrics_public_manual_override_and_cross_track_activation() -> Result<()> {
     let (core, root, _, _, rt) =
