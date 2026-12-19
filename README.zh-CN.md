@@ -161,6 +161,8 @@
 > **Touch Bar 歌词版**：下表是原版 v1.0.0 的产物说明。带 Touch Bar 歌词条的 macOS 构建**只在本 fork 的 Releases 发布**：
 > **[下载 DMG](https://github.com/tychoon/lekis-music/releases/latest)**，打开后把 `lekis.app` 拖进「应用程序」即可。
 > 系统版本与机型要求见[本 Fork：Touch Bar 歌词版](#本-forktouch-bar-歌词版)。
+> DMG 为 ad-hoc 签名、未经 Apple 公证：首次打开若被 Gatekeeper 拦截，可右键应用 →「打开」，
+> 或在「系统设置 → 隐私与安全性」中点「仍要打开」。
 
 所有正式产物均由 GitHub Actions 自动构建并附带 `SHA256SUMS.txt` 校验和。
 

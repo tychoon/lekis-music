@@ -163,6 +163,8 @@ Licensed under **MPL-2.0**. No accounts, no ads, no telemetry, no Google Play Se
 > Touch Bar lyric bar is published **only in this fork's Releases**:
 > **[download the DMG](https://github.com/tychoon/lekis-music/releases/latest)**, open it and drag
 > `lekis.app` into Applications. See [System & hardware requirements](#this-fork-touch-bar-lyrics-edition).
+> The DMG is ad-hoc signed and not notarized: if Gatekeeper blocks the first launch, right-click the app →
+> **Open**, or allow it in System Settings → Privacy & Security ("Open Anyway").
 
 All release artifacts are built automatically by GitHub Actions with verifiable `SHA256SUMS.txt`.
 
