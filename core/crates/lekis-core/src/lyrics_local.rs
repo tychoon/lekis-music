@@ -4,6 +4,8 @@
 
 use crate::artwork_local::{find_file_ci, DirFile, DirListingCache};
 use crate::Services;
+use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
+use encoding_rs::Encoding;
 use lekis_types::{Lyrics, LyricsFormat, Result, SourceId, SourceKind, TrackId};
 use lekis_vfs::{partial, EntryKind, Vfs, VfsPath};
 use std::sync::Arc;
@@ -221,7 +223,7 @@ async fn sidecar_bytes(vfs: &dyn Vfs, path: &VfsPath) -> Option<bytes::Bytes> {
     (bytes.len() as u64 == meta.size).then_some(bytes)
 }
 
-/// UTF-8（含 BOM）/ UTF-16 BOM；都不是时按有损 UTF-8 解。
+/// UTF-8（含 BOM）/ UTF-16 BOM；非 UTF-8 侧车按编码探测解码（GB18030/GBK、Big5、Shift_JIS…）。
 fn decode_text(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
         return String::from_utf8_lossy(rest).into_owned();
@@ -245,7 +247,61 @@ fn decode_text(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
         return utf16(false, rest);
     }
-    String::from_utf8_lossy(bytes).into_owned()
+    if let Ok(utf8) = std::str::from_utf8(bytes) {
+        return utf8.to_owned();
+    }
+
+    // 港台 / 粤语歌的老 LRC 侧车大多是 GBK/GB18030 或 Big5 编码。旧实现在这里直接
+    // from_utf8_lossy，汉字全变成 U+FFFD（界面上显示为「锟斤拷」/ 方块），并且会把乱码
+    // 结果写进 lyrics 表缓存。按 CUE 解码同款方案先用 chardetng 探测，再逐个严格解码，
+    // 用「汉字/假名得分」挑出最像歌词文本的结果；严格解码不会插入替换字符。
+    let mut detector = EncodingDetector::new(Iso2022JpDetection::Allow);
+    detector.feed(bytes, true);
+    let guessed = detector.guess(None, Utf8Detection::Allow);
+    let mut best: Option<(i64, String)> = None;
+    if let Some(cow) = guessed.decode_without_bom_handling_and_without_replacement(bytes) {
+        let score = text_quality(&cow);
+        // 探测结果里出现汉字/假名就足以相信它：Big5 与 GB18030 的字节互相都能
+        // 严格解出汉字，靠打分区分反而会挑错，交给 chardetng 更可靠。
+        if score > 0 {
+            return cow.into_owned();
+        }
+        best = Some((score, cow.into_owned()));
+    }
+    for encoding in [
+        encoding_rs::GB18030 as &'static Encoding,
+        encoding_rs::BIG5 as &'static Encoding,
+        encoding_rs::SHIFT_JIS as &'static Encoding,
+    ] {
+        if let Some(cow) = encoding.decode_without_bom_handling_and_without_replacement(bytes) {
+            let score = text_quality(&cow);
+            if best.as_ref().is_none_or(|(top, _)| score > *top) {
+                best = Some((score, cow.into_owned()));
+            }
+        }
+    }
+    // 一个汉字/假名都解不出来说明不是中日韩文本（也可能是加密/损坏的侧车），
+    // 别把 latin mojibake 当成修好的歌词，保持旧的 lossy 行为让上层能识别 U+FFFD。
+    best.filter(|(quality, _)| *quality > 0)
+        .map(|(_, text)| text)
+        .unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// 粗略衡量解码结果像不像中日韩歌词文本：汉字/假名加分，替换字符与控制字符重罚。
+fn text_quality(text: &str) -> i64 {
+    let mut score = 0i64;
+    for ch in text.chars() {
+        if ('\u{3400}'..='\u{9fff}').contains(&ch) {
+            score += 3;
+        } else if ('\u{3040}'..='\u{30ff}').contains(&ch)
+            || ('\u{ac00}'..='\u{d7af}').contains(&ch)
+        {
+            score += 2;
+        } else if ch == '\u{fffd}' || (ch.is_control() && !matches!(ch, '\n' | '\r' | '\t')) {
+            score -= 10;
+        }
+    }
+    score
 }
 
 async fn read_embedded(vfs: &dyn Vfs, path: &VfsPath) -> Option<String> {
@@ -405,5 +461,22 @@ mod tests {
     fn decodes_bom() {
         assert_eq!(decode_text(b"\xEF\xBB\xBFabc"), "abc");
         assert_eq!(decode_text(&[0xFF, 0xFE, b'a', 0, b'b', 0]), "ab");
+    }
+
+    #[test]
+    fn decodes_gb18030_and_big5_sidecars() {
+        // 粤语口语字 + 繁体：老 LRC 侧车常见 GBK/GB18030 编码。
+        let gbk_text = "[ti:游车河]\n[00:00.93]細個嘅老友到晒 個個都肚腩大\n[00:05.00]盧廣仲 - 我愛你\n";
+        let (gbk, _, _) = encoding_rs::GB18030.encode(gbk_text);
+        assert_eq!(decode_text(&gbk), gbk_text);
+
+        // 港台侧车常见 Big5，不能因为 GB18030 也能严格解出汉字而误判。
+        let big5_text = "[ti:我愛你]\n[00:01.00]曾經在我眼前 卻又消失不見\n[00:09.00]還是要說再見\n";
+        let (big5, _, unmappable) = encoding_rs::BIG5.encode(big5_text);
+        assert!(!unmappable, "测试文本必须可由 Big5 表示");
+        assert_eq!(decode_text(&big5), big5_text);
+
+        // 本来就是 UTF-8 的粤语/繁体歌词必须原样保留。
+        assert_eq!(decode_text(gbk_text.as_bytes()), gbk_text);
     }
 }

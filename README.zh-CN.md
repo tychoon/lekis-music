@@ -34,7 +34,12 @@
 | 平台通道 | 新增 `dev.lekis/touch_bar` `MethodChannel`，连通 AppKit 与 Flutter |
 | Flutter / Dart | 新增 `app/lib/src/platform/touch_bar.dart`（歌词行选取、播放状态、动作处理），`app_shell.dart` 挂上 `TouchBarRuntimeHost` |
 | 测试 | 新增 `app/test/touch_bar_lyrics_test.dart`，覆盖无歌词回退、行选取、倍速搜索显示 |
-| 仅构建相关 | macOS 改用 CocoaPods 构建（`Podfile`、`Podfile.lock`、xcconfig / workspace / pbxproj / xcscheme 清理）并在项目级设置 `enable-swift-package-manager: false`，因为构建机 macOS 27 上 `sandbox-exec` 被系统禁用。**未改动 Rust 核心与生成的桥接代码。** |
+| 歌词编码修复 | `core/crates/lekis-core/src/lyrics_local.rs` 改用 `chardetng` + `encoding_rs` 识别 GB18030/GBK、Big5、Shift_JIS 侧车，不再做有损 UTF-8 解码；`services/library/enrich.rs` 自动修复已缓存的乱码歌词。详见下文 |
+| 仅构建相关 | macOS 改用 CocoaPods 构建（`Podfile`、`Podfile.lock`、xcconfig / workspace / pbxproj / xcscheme 清理）并在项目级设置 `enable-swift-package-manager: false`，因为构建机 macOS 27 上 `sandbox-exec` 被系统禁用。**未改动生成的桥接代码。** |
+
+### 粤语 / 繁体歌词乱码修复
+
+原版对非 UTF-8 的 LRC / TXT 侧车一律用 `String::from_utf8_lossy` 解码，导致 **GBK/GB18030 与 Big5** 编码的汉字全部变成 U+FFFD 替换字符（「锟斤拷」/ 方块），应用内歌词窗口和 Touch Bar 都会显示乱码。粤语、繁体歌曲最容易中招，因为港台老 LRC 多用这些编码。本 fork 用 `chardetng` + `encoding_rs` 探测编码并严格解码（与项目 CUE 解析器同款方案），不插入替换字符；若**已缓存**的侧车歌词里含替换字符，核心会清掉这首的旧缓存并用修复后的解码重读侧车，已有曲库自动恢复，**无需重新扫描或手动清理数据库**。
 
 ### 功能特性
 

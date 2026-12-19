@@ -2400,6 +2400,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
+ "chardetng",
  "ebur128",
  "encoding_rs",
  "futures-util",

@@ -109,6 +109,14 @@ async fn lookup_online_lyrics(
         .await
 }
 
+/// 清掉被旧版有损解码写坏的侧车歌词缓存，再用当前解码器重读同名侧车。
+/// 只在内容确实含 U+FFFD 时调用；读不到/仍然乱码时返回 None，调用方保留原值。
+async fn repair_mojibake_sidecar(s: &Arc<Services>, id: TrackId) -> Result<Option<Lyrics>> {
+    let _ = s.library.clear_lyrics(id).await?;
+    let found = lyrics_local::find_and_store(s, id).await?;
+    Ok(found.filter(|lyrics| !lyrics.content.contains('\u{fffd}')))
+}
+
 /// 先尝试从本地/NAS 目录侧车复用已存在的歌词和封面，再决定是否联网查询，
 /// 并在查询结束后写回侧车文件与 `.lekis-meta.json` 负缓存标记。
 async fn enrich_one_with_sidecars(
@@ -672,6 +680,14 @@ impl LibraryService {
         let s = self.services.clone();
         self.run(async move {
             if let Some(found) = s.library.active_lyrics(id).await? {
+                // 旧版把 GBK/Big5 侧车按 UTF-8 有损解码后写进了缓存（粤语/繁体老 LRC
+                // 最常见）。遇到替换字符时清掉这份坏缓存并用修复后的解码重读侧车，
+                // 让升级前的历史乱码自动自愈，不需要用户手动清库或重新扫描。
+                if found.source == "sidecar" && found.content.contains('\u{fffd}') {
+                    if let Ok(Some(fixed)) = repair_mojibake_sidecar(&s, id).await {
+                        return Ok(Some(fixed));
+                    }
+                }
                 return Ok(Some(found));
             }
             // 本地：同名 .lrc / 内嵌歌词标签。

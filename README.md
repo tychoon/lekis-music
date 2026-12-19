@@ -34,7 +34,12 @@
 | Platform channel | New `dev.lekis/touch_bar` `MethodChannel` connecting AppKit to Flutter |
 | Flutter / Dart | New `app/lib/src/platform/touch_bar.dart` (lyric line selection, playback state, action handling), with `TouchBarRuntimeHost` mounted in `app_shell.dart` |
 | Tests | `app/test/touch_bar_lyrics_test.dart` covers lyric fallback, line selection and speed-search display |
-| Build only | macOS build switched to CocoaPods (`Podfile`, `Podfile.lock`, xcconfig / workspace / pbxproj / xcscheme cleanup) plus project-level `enable-swift-package-manager: false`, because `sandbox-exec` is disabled on the macOS 27 build host. **No Rust core or generated bridge code was touched.** |
+| Lyric encoding fix | `core/crates/lekis-core/src/lyrics_local.rs` now detects GB18030/GBK, Big5 and Shift_JIS sidecars (`chardetng` + `encoding_rs`) instead of lossy UTF-8 decoding; `services/library/enrich.rs` auto-repairs already-cached garbled lyrics. See below. |
+| Build only | macOS build switched to CocoaPods (`Podfile`, `Podfile.lock`, xcconfig / workspace / pbxproj / xcscheme cleanup) plus project-level `enable-swift-package-manager: false`, because `sandbox-exec` is disabled on the macOS 27 build host. **No generated bridge code was touched.** |
+
+### Garbled lyrics fix (Cantonese / Traditional Chinese sidecars)
+
+Upstream decoded every non-UTF-8 LRC / TXT sidecar with `String::from_utf8_lossy`, so **GBK/GB18030 and Big5** Chinese became U+FFFD replacement characters ("锟斤拷" / tofu blocks) — in the app's lyrics view as well as in the Touch Bar. Cantonese and Traditional-Chinese songs are hit most often because older LRC files from Hong Kong / Taiwan use those encodings. This fork detects the encoding with `chardetng` + `encoding_rs` (the same approach as the project's CUE parser) and strictly decodes without replacement. If an **already cached** sidecar lyric contains replacement characters, the core clears that track's stale cache and re-reads the sidecar with the fixed decoder, so existing libraries heal automatically — no rescan or manual database cleanup needed.
 
 ### Features
 
