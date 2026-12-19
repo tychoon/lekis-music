@@ -38,7 +38,7 @@
 
 ### Features
 
-1. **Left-aligned items, in order:** play/pause button → next button → lyric text.
+1. **Left-aligned items, in order:** play/pause button → next button → lyric text. Both buttons are compact **borderless** icon buttons (no rounded bezel), leaving more width for the lyric.
 2. **Play/pause icon follows playback state:** `pause.fill` while playing, `play.fill` while paused (buffering does not flicker).
 3. **Next button:** short press skips to the next track; **long press (0.35 s)** starts a **3.0× speed search** using the existing WSOLA pitch-preserving engine while lyrics keep scrolling with position; releasing restores the original speed.
 4. **Instrumental / lyric-less tracks:** shows `Song title - Artist`; an empty interlude line shows `♪ ♪ ♪`.

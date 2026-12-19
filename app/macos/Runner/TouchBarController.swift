@@ -159,6 +159,11 @@ private final class HoldSensingButton: NSButton {
 final class LekisTouchBarController: NSObject, NSTouchBarDelegate {
     static let shared = LekisTouchBarController()
 
+    // 无边框图标按钮只需容纳 SF Symbol；省下的横向宽度全部留给歌词
+    // （旧版：46 + 46 + 420 = 512；现在：30 + 30 + 452 = 512，总宽不变）。
+    private static let buttonWidth: CGFloat = 30
+    private static let lyricsWidth: CGFloat = 452
+
     private var channel: FlutterMethodChannel?
     /// bar 只构建一次并长期持有：反复 rebuild + dismiss 会让系统侧的
     /// NSTouchBarItemContainerView 二次释放导致 SIGSEGV（Pock 的实测结论）。
@@ -312,7 +317,7 @@ final class LekisTouchBarController: NSObject, NSTouchBarDelegate {
                 target: self,
                 action: #selector(playPauseTapped)
             )
-            button.frame = NSRect(x: 0, y: 0, width: 46, height: 30)
+            button.frame = NSRect(x: 0, y: 0, width: Self.buttonWidth, height: 30)
             configure(button: button)
             playButton = button
             updatePlayIcon()
@@ -321,7 +326,7 @@ final class LekisTouchBarController: NSObject, NSTouchBarDelegate {
             return item
 
         case .lekisNext:
-            let button = HoldSensingButton(frame: NSRect(x: 0, y: 0, width: 46, height: 30))
+            let button = HoldSensingButton(frame: NSRect(x: 0, y: 0, width: Self.buttonWidth, height: 30))
             configure(button: button)
             button.image = NSImage(
                 systemSymbolName: "forward.end.fill",
@@ -346,10 +351,10 @@ final class LekisTouchBarController: NSObject, NSTouchBarDelegate {
             field.alignment = .left
             field.toolTip = lyricText
             field.translatesAutoresizingMaskIntoConstraints = false
-            let container = NSView(frame: NSRect(x: 0, y: 0, width: 420, height: 30))
+            let container = NSView(frame: NSRect(x: 0, y: 0, width: Self.lyricsWidth, height: 30))
             container.addSubview(field)
             NSLayoutConstraint.activate([
-                container.widthAnchor.constraint(equalToConstant: 420),
+                container.widthAnchor.constraint(equalToConstant: Self.lyricsWidth),
                 container.heightAnchor.constraint(equalToConstant: 30),
                 field.leadingAnchor.constraint(equalTo: container.leadingAnchor),
                 field.trailingAnchor.constraint(equalTo: container.trailingAnchor),
@@ -367,11 +372,12 @@ final class LekisTouchBarController: NSObject, NSTouchBarDelegate {
 
     private func configure(button: NSButton) {
         button.imagePosition = .imageOnly
+        // 无边框图标按钮：去掉圆角底板和边框，只留 SF Symbol，减少横向占位。
         button.bezelStyle = .rounded
         button.controlSize = .small
-        button.isBordered = true
+        button.isBordered = false
         button.contentTintColor = .white
-        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        button.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
     }
 
     @objc private func playPauseTapped() {
