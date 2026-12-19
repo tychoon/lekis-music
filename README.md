@@ -11,10 +11,52 @@
 [![Core: Rust](https://img.shields.io/badge/Core-Rust-F97316.svg)](core/)
 [![UI: Flutter](https://img.shields.io/badge/UI-Flutter-02569B.svg)](app/)
 [![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android%20%26%20Car%20%7C%20Linux%20%7C%20macOS%20Beta-10B981.svg)](#installation)
+[![Touch Bar Edition](https://img.shields.io/badge/This%20Fork-Touch%20Bar%20Lyrics-FF6B35.svg)](#this-fork-touch-bar-lyrics-edition)
 
-**English** · **[简体中文](README.zh-CN.md)** · **[🌐 Website](https://lekis.aoxzh.org)** · **[Releases](https://github.com/aoxzh/lekis-music/releases)** · **[Changelog](CHANGELOG.md)** · **[Plugin SDK](plugin-sdk/)**
+**English** · **[简体中文](README.zh-CN.md)** · **[🌐 Website](https://lekis.aoxzh.org)** · **[Releases](https://github.com/aoxzh/lekis-music/releases)** · **[Changelog](CHANGELOG.md)** · **[Plugin SDK](plugin-sdk/)** · **[Touch Bar Edition / DMG](https://github.com/tychoon/lekis-music/releases/latest)**
 
 </div>
+
+<a id="this-fork-touch-bar-lyrics-edition"></a>
+
+## This Fork: Touch Bar Lyrics Edition
+
+> **This repository is a fork of [`aoxzh/lekis-music`](https://github.com/aoxzh/lekis-music) v1.3.1.**
+> Everything from upstream — the Rust audio core, NAS / media-server support, lyrics, plugins — is unchanged.
+> The **only functional addition** is a macOS Touch Bar bar showing the current lyric line plus playback controls.
+> **[Download the DMG from this fork's Releases](https://github.com/tychoon/lekis-music/releases/latest)**
+
+### What was added on top of upstream
+
+| Area | Change |
+|---|---|
+| macOS Runner | New `app/macos/Runner/TouchBarController.swift` — a native `NSTouchBar` built in Swift, attached in `MainFlutterWindow.swift` and registered in `Runner.xcodeproj` |
+| Platform channel | New `dev.lekis/touch_bar` `MethodChannel` connecting AppKit to Flutter |
+| Flutter / Dart | New `app/lib/src/platform/touch_bar.dart` (lyric line selection, playback state, action handling), with `TouchBarRuntimeHost` mounted in `app_shell.dart` |
+| Tests | `app/test/touch_bar_lyrics_test.dart` covers lyric fallback, line selection and speed-search display |
+| Build only | macOS build switched to CocoaPods (`Podfile`, `Podfile.lock`, xcconfig / workspace / pbxproj / xcscheme cleanup) plus project-level `enable-swift-package-manager: false`, because `sandbox-exec` is disabled on the macOS 27 build host. **No Rust core or generated bridge code was touched.** |
+
+### Features
+
+1. **Left-aligned items, in order:** play/pause button → next button → lyric text.
+2. **Play/pause icon follows playback state:** `pause.fill` while playing, `play.fill` while paused (buffering does not flicker).
+3. **Next button:** short press skips to the next track; **long press (0.35 s)** starts a **3.0× speed search** using the existing WSOLA pitch-preserving engine while lyrics keep scrolling with position; releasing restores the original speed.
+4. **Instrumental / lyric-less tracks:** shows `Song title - Artist`; an empty interlude line shows `♪ ♪ ♪`.
+5. **Persistent across apps:** presented through the private `NSTouchBar.presentSystemModalTouchBar:placement:systemTrayItemIdentifier:` SPI with `placement=0`, so the **right-hand system Control Strip (brightness, volume, Siri, …) stays visible**. If the bar is dismissed, switching back to Lekis presents it again and resends the current lyric. When the SPI is unavailable it degrades to the public `NSApplication.touchBar` (frontmost app only).
+
+### System & hardware requirements
+
+| | Requirement |
+|---|---|
+| **macOS** | **12.0 Monterey or newer** (`MACOSX_DEPLOYMENT_TARGET = 12.0`). Built and tested on **macOS 27.3**. |
+| **Architecture** | **Universal binary: `arm64` + `x86_64`** (the DMG in Releases). |
+| **Hardware** | A **MacBook Pro with a Touch Bar**: 2016–2020 Intel 13″ / 15″ / 16″ models and the 2020 13″ M1 (`MacBookPro17,1`). **MacBook Air, the 14″ / 16″ M1 Pro / Max models and all later Macs have no Touch Bar** — the app still runs, but there is no Touch Bar to display anything on. |
+| **System setting** | Keyboard → "Touch Bar shows" must allow app content (`appWithControlStrip` / `app`). With **"Function Keys only"** the bar cannot appear. |
+| **Known limitation** | Cross-app persistence relies on an undocumented SPI; it is probed at runtime with a graceful fallback, but a future macOS update may disable it. |
+
+Build toolchain: Flutter 3.50.3 / Dart 3.14.3 and rustup stable Rust. `flutter analyze` is clean and all 637 tests pass.
+
+---
 
 > **Lekis Music** (*月兔音乐*) is a privacy-first, open-source music player powered by a **Rust audio & library core** and a **Flutter UI**. Stream lossless audio directly from local folders or your NAS (**SMB / WebDAV / NFS / SFTP**) with **zero server setup** — or connect **Navidrome / OpenSubsonic, Jellyfin, Emby, and Plex** with two-way sync. Built for **100,000+ track libraries** (~0.3 s cold start), **sample-accurate gapless playback**, **bit-perfect output**, and **zero telemetry**.
 
@@ -116,6 +158,11 @@ Licensed under **MPL-2.0**. No accounts, no ads, no telemetry, no Google Play Se
 <a id="platforms"></a>
 
 ## Installation (v1.0.0)
+
+> **Touch Bar Edition:** the table below documents upstream v1.0.0 artifacts. The macOS build with the
+> Touch Bar lyric bar is published **only in this fork's Releases**:
+> **[download the DMG](https://github.com/tychoon/lekis-music/releases/latest)**, open it and drag
+> `lekis.app` into Applications. See [System & hardware requirements](#this-fork-touch-bar-lyrics-edition).
 
 All release artifacts are built automatically by GitHub Actions with verifiable `SHA256SUMS.txt`.
 

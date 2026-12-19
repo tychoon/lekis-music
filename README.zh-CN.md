@@ -11,10 +11,52 @@
 [![核心: Rust](https://img.shields.io/badge/Core-Rust-F97316.svg)](core/)
 [![界面: Flutter](https://img.shields.io/badge/UI-Flutter-02569B.svg)](app/)
 [![支持平台](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android%20%E4%B8%8E%E8%BD%A6%E6%9C%BA%20%7C%20Linux%20%7C%20macOS%20Beta-10B981.svg)](#安装与下载)
+[![Touch Bar 歌词版](https://img.shields.io/badge/%E6%9C%AC%20Fork-Touch%20Bar%20%E6%AD%8C%E8%AF%8D%E7%89%88-FF6B35.svg)](#本-forktouch-bar-歌词版)
 
-**[English](README.md)** · **简体中文** · **[🌐 官网](https://lekis.aoxzh.org)** · **[Releases 下载](https://github.com/aoxzh/lekis-music/releases)** · **[更新日志](CHANGELOG.md)** · **[插件 SDK](plugin-sdk/)**
+**[English](README.md)** · **简体中文** · **[🌐 官网](https://lekis.aoxzh.org)** · **[Releases 下载](https://github.com/aoxzh/lekis-music/releases)** · **[更新日志](CHANGELOG.md)** · **[插件 SDK](plugin-sdk/)** · **[Touch Bar 版 / DMG 下载](https://github.com/tychoon/lekis-music/releases/latest)**
 
 </div>
+
+<a id="本-forktouch-bar-歌词版"></a>
+
+## 本 Fork：Touch Bar 歌词版
+
+> **本仓库是 [`aoxzh/lekis-music`](https://github.com/aoxzh/lekis-music) v1.3.1 的 fork。**
+> 原版的全部能力——Rust 音频核心、NAS / 媒体服务器、歌词、插件等——**完全未改动**。
+> **唯一新增的功能**是 macOS Touch Bar 上的歌词条与播放控制。
+> **[在本 fork 的 Releases 下载 DMG](https://github.com/tychoon/lekis-music/releases/latest)**
+
+### 在原版基础上加了什么
+
+| 层面 | 改动 |
+|---|---|
+| macOS Runner | 新增 `app/macos/Runner/TouchBarController.swift`：Swift 原生 `NSTouchBar`，在 `MainFlutterWindow.swift` 中挂载，并在 `Runner.xcodeproj` 注册 |
+| 平台通道 | 新增 `dev.lekis/touch_bar` `MethodChannel`，连通 AppKit 与 Flutter |
+| Flutter / Dart | 新增 `app/lib/src/platform/touch_bar.dart`（歌词行选取、播放状态、动作处理），`app_shell.dart` 挂上 `TouchBarRuntimeHost` |
+| 测试 | 新增 `app/test/touch_bar_lyrics_test.dart`，覆盖无歌词回退、行选取、倍速搜索显示 |
+| 仅构建相关 | macOS 改用 CocoaPods 构建（`Podfile`、`Podfile.lock`、xcconfig / workspace / pbxproj / xcscheme 清理）并在项目级设置 `enable-swift-package-manager: false`，因为构建机 macOS 27 上 `sandbox-exec` 被系统禁用。**未改动 Rust 核心与生成的桥接代码。** |
+
+### 功能特性
+
+1. **靠左侧依次排列**：播放/暂停按钮 → 下一首按钮 → 歌词。
+2. **图标随播放状态切换**：播放中显示 `pause.fill`，暂停时显示 `play.fill`（缓冲时不会闪烁）。
+3. **下一首按钮**：短按跳到下一首；**长按（0.35 秒）**进入 **3.0× 倍速播放搜索**（复用原有 WSOLA 变速不变调），歌词随播放位置同步滚动便于定位，松开后恢复原倍速。
+4. **纯音乐 / 无歌词的歌**：显示 `歌曲名 - 歌手/作者`；间奏空行显示 `♪ ♪ ♪`。
+5. **切到其他 App 仍常驻**：通过私有 SPI `NSTouchBar.presentSystemModalTouchBar:placement:systemTrayItemIdentifier:` 以 `placement=0` 呈现，**右侧系统控制条（亮度、音量、Siri 等）保持显示**；若被关闭，切回 Lekis 时重新呈现并重推当前歌词。SPI 不可用时降级为公开的 `NSApplication.touchBar`（仅前台可见）。
+
+### 系统与硬件要求
+
+| | 要求 |
+|---|---|
+| **macOS** | **12.0 Monterey 及以上**（`MACOSX_DEPLOYMENT_TARGET = 12.0`）；在 **macOS 27.3** 上构建并实测 |
+| **架构** | **通用二进制：`arm64` + `x86_64`**（Releases 里的 DMG） |
+| **硬件** | 必须是**配备 Touch Bar 的 MacBook Pro**：2016–2020 年 Intel 13″ / 15″ / 16″ 机型，以及 2020 款 13″ M1（`MacBookPro17,1`）。**MacBook Air、14″ / 16″ M1 Pro / Max 及之后的所有 Mac 均无 Touch Bar** —— 应用仍可正常运行，但没有触控栏可显示内容 |
+| **系统设置** | 「键盘 → 触控栏显示」需允许 App 内容（`appWithControlStrip` / `app`）；设为**「仅功能键」**时歌词条不会出现 |
+| **已知限制** | 跨 App 常驻依赖未公开 SPI，已做运行时探测与降级，但未来 macOS 升级可能使其失效 |
+
+构建工具链：Flutter 3.50.3 / Dart 3.14.3 + rustup stable Rust；`flutter analyze` 零问题，637 项测试全部通过。
+
+---
 
 > **月兔音乐（Lekis Music）** 是一款隐私优先、开源免费（MPL-2.0）的高解析音乐播放器，由 **Rust 音频与曲库核心** + **Flutter 跨平台界面** 驱动。**无需在 NAS 上部署任何服务端**，直接局域网自动发现并播放本机和 **SMB / WebDAV / NFS / SFTP** 无损曲库；同时也原生接入 **Navidrome / OpenSubsonic、Jellyfin、Emby、Plex** 并支持双向写回与歌单同步。专为 **10 万首级大曲库**（~0.3 秒冷启动）、**样本级无缝播放** 与 **比特完美输出** 打造。
 
@@ -115,6 +157,10 @@
 <a id="安装与下载"></a>
 
 ## 安装与下载（v1.0.0 正式版）
+
+> **Touch Bar 歌词版**：下表是原版 v1.0.0 的产物说明。带 Touch Bar 歌词条的 macOS 构建**只在本 fork 的 Releases 发布**：
+> **[下载 DMG](https://github.com/tychoon/lekis-music/releases/latest)**，打开后把 `lekis.app` 拖进「应用程序」即可。
+> 系统版本与机型要求见[本 Fork：Touch Bar 歌词版](#本-forktouch-bar-歌词版)。
 
 所有正式产物均由 GitHub Actions 自动构建并附带 `SHA256SUMS.txt` 校验和。
 
