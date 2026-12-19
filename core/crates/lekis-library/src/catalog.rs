@@ -343,9 +343,9 @@ mod tests {
         library.write(|conn| conn.execute_batch("
             INSERT INTO source(id,kind,name,root_path,created_at) VALUES
                 (1,'plugin','Music','p',0),(2,'plugin','Other','other',0);
-            INSERT INTO album(id,title,title_norm,sort_title,artist_line,artist_norm,created_at) VALUES
-                (1,'Collection','collection','c','Various Artists','v',2),
-                (2,'Collection','collection','c','Band','b',1);
+            INSERT INTO album(id,title,title_norm,sort_title,artist_line,artist_norm,created_at,group_key) VALUES
+                (1,'Collection','collection','c','Various Artists','v',2,'one'),
+                (2,'Collection','collection','c','Band','b',1,'two');
             INSERT INTO track(id,uid,title,album_id,created_at,updated_at) VALUES
                 (1,'one','First',1,0,0),(2,'two','Second',1,0,0),
                 (3,'three','Third',2,0,0),(4,'foreign','Foreign',1,0,0);
@@ -536,7 +536,11 @@ mod tests {
         let albums = lib.list_albums(TrackSort::Title, 0, 10).await?;
         assert_eq!(albums.len(), 2);
         let shared = albums.iter().find(|a| a.title == "Shared album").unwrap();
-        assert_eq!(lib.get_track(online[0].id).await?.album_id, Some(shared.id));
+        // 插件源与本地库是不同目录/来源，同名专辑不再被并成一张。
+        assert_ne!(
+            lib.get_track(online[0].id).await?.album_id,
+            Some(shared.id)
+        );
         assert_eq!(shared.track_count, 1);
         assert_eq!(
             lib.track_title_index_offsets()

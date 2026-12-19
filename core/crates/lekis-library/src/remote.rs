@@ -191,6 +191,7 @@ fn upsert_remote_one(
     } else {
         t.album_artists.join(" / ")
     };
+    let group_key = remote_group_key(source_id);
     let album_id = match &t.album {
         Some(title) if !title.trim().is_empty() => {
             let id = if let Some(external_id) =
@@ -206,7 +207,7 @@ fn upsert_remote_one(
                     existed,
                 )?
             } else {
-                upsert_album(tx, title, &album_artist_line, now)?
+                upsert_album(tx, &group_key, title, &album_artist_line, now)?
             };
             if !t.album_artists.is_empty() {
                 tx.execute("DELETE FROM album_artist WHERE album_id = ?1", params![id])
@@ -372,6 +373,7 @@ fn upsert_remote_album(
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
+    let group_key = remote_group_key(source_id);
     let existing: Option<i64> = tx
         .query_row(
             "SELECT album_id FROM remote_album WHERE source_id = ?1 AND external_id = ?2",
@@ -380,7 +382,7 @@ fn upsert_remote_album(
         )
         .ok();
     if let Some(id) = existing {
-        tx.execute("UPDATE album SET title = ?1, sort_title = ?2, artist_line = ?3, title_norm = ?4, artist_norm = ?5 WHERE id = ?6", params![title, sort_key(title), artist_line, identity_key, norm_key(artist_line), id]).db()?;
+        tx.execute("UPDATE album SET title = ?1, sort_title = ?2, artist_line = ?3, title_norm = ?4, artist_norm = ?5, group_key = ?7 WHERE id = ?6", params![title, sort_key(title), artist_line, identity_key, norm_key(artist_line), id, group_key.as_str()]).db()?;
         return Ok(id);
     }
     // Adopt an unmapped legacy album only if every file belongs to this source.
@@ -397,10 +399,10 @@ fn upsert_remote_album(
             params![source_id.0, external_id, id],
         )
         .db()?;
-        tx.execute("UPDATE album SET title = ?1, sort_title = ?2, artist_line = ?3, title_norm = ?4, artist_norm = ?5 WHERE id = ?6", params![title, sort_key(title), artist_line, identity_key, norm_key(artist_line), id]).db()?;
+        tx.execute("UPDATE album SET title = ?1, sort_title = ?2, artist_line = ?3, title_norm = ?4, artist_norm = ?5, group_key = ?7 WHERE id = ?6", params![title, sort_key(title), artist_line, identity_key, norm_key(artist_line), id, group_key.as_str()]).db()?;
         return Ok(id);
     }
-    let id: i64 = tx.query_row("INSERT INTO album (title, sort_title, title_norm, artist_line, artist_norm, created_at, artwork_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT a.artwork_id FROM track t JOIN album a ON a.id = t.album_id WHERE t.id = ?7)) RETURNING id", params![title, sort_key(title), identity_key, artist_line, norm_key(artist_line), now, old_track], |r| r.get(0)).db()?;
+    let id: i64 = tx.query_row("INSERT INTO album (title, sort_title, title_norm, artist_line, artist_norm, created_at, artwork_id, group_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, (SELECT a.artwork_id FROM track t JOIN album a ON a.id = t.album_id WHERE t.id = ?7), ?8) RETURNING id", params![title, sort_key(title), identity_key, artist_line, norm_key(artist_line), now, old_track, group_key.as_str()], |r| r.get(0)).db()?;
     tx.execute(
         "INSERT INTO remote_album (source_id, external_id, album_id) VALUES (?1, ?2, ?3)",
         params![source_id.0, external_id, id],
@@ -409,18 +411,30 @@ fn upsert_remote_album(
     Ok(id)
 }
 
-fn upsert_album(tx: &Transaction<'_>, title: &str, artist_line: &str, now: i64) -> Result<i64> {
+/// 远端源没有本地目录，用音源 ID 作为专辑分组键；带 external_album_id 的专辑另有 identity_key。
+fn remote_group_key(source_id: SourceId) -> String {
+    format!("remote:{}", source_id.0)
+}
+
+fn upsert_album(
+    tx: &Transaction<'_>,
+    group_key: &str,
+    title: &str,
+    artist_line: &str,
+    now: i64,
+) -> Result<i64> {
     tx.query_row(
-        "INSERT INTO album (title, sort_title, title_norm, artist_line, artist_norm, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT (title_norm, artist_norm) DO UPDATE SET title = album.title
+        "INSERT INTO album (group_key, title, sort_title, title_norm, artist_line, artist_norm, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (group_key, title_norm) DO UPDATE SET title = album.title
          RETURNING id",
         params![
+            group_key,
             title,
             sort_key(title),
             norm_key(title),
             artist_line,
-            norm_key(artist_line),
+            format!("{}|{}", norm_key(artist_line), group_key),
             now
         ],
         |r| r.get(0),

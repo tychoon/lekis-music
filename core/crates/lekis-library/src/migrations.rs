@@ -39,6 +39,10 @@ const MIGRATIONS: &[(i64, &str)] = &[
         18,
         include_str!("../migrations/0018_v1_library_and_folders.sql"),
     ),
+    (
+        19,
+        include_str!("../migrations/0019_album_group_key.sql"),
+    ),
 ];
 
 pub(crate) fn run(conn: &mut Connection) -> Result<bool> {
@@ -100,7 +104,7 @@ mod tests {
                 row.get(0)
             })
             .db()?;
-        assert_eq!(version, 18);
+        assert_eq!(version, 19);
         let has_translation_cache: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='lyrics_translation_cache'",
@@ -128,6 +132,64 @@ mod tests {
             )
             .db()?;
         assert_eq!(has_stream_cache, 1);
+        Ok(())
+    }
+
+    /// 旧库里同名专辑被专辑艺人拆成多行时，0019 要把曲目重定向到同一行。
+    #[test]
+    fn album_group_key_migration_merges_duplicate_titles() -> Result<()> {
+        let mut conn = Connection::open_in_memory().db()?;
+        conn.execute_batch("CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)").db()?;
+        for &(version, sql) in MIGRATIONS.iter().take_while(|(v, _)| *v <= 18) {
+            conn.execute_batch(sql).db()?;
+            conn.execute("INSERT INTO schema_migrations VALUES(?1,0)", [version])
+                .db()?;
+        }
+        conn.execute_batch(
+            "INSERT INTO artist(id,name,name_norm) VALUES (1,'A','a'),(2,'B','b'),(3,'C','c');
+             INSERT INTO album(id,title,title_norm,artist_line,artist_norm,created_at) VALUES
+               (10,'Misc','misc','A','a',0),(11,'Misc','misc','B','b',0),(12,'Misc','misc','C','c',0);
+             INSERT INTO track(uid,title,album_id,created_at,updated_at) VALUES
+               ('u1','one',10,0,0),('u2','two',11,0,0),('u3','three',12,0,0);
+             INSERT INTO album_artist(album_id,artist_id,position) VALUES (10,1,0),(11,2,0),(12,3,0);",
+        )
+        .db()?;
+
+        assert!(run(&mut conn)?);
+        assert!(!run(&mut conn)?);
+
+        let albums: i64 = conn
+            .query_row("SELECT COUNT(*) FROM album", [], |r| r.get(0))
+            .db()?;
+        assert_eq!(albums, 1);
+        let (id, artist_line, group_key): (i64, String, String) = conn
+            .query_row(
+                "SELECT id, artist_line, group_key FROM album",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .db()?;
+        assert_eq!(id, 10);
+        assert_eq!(artist_line, "A");
+        assert_eq!(group_key, "");
+        let linked: i64 = conn
+            .query_row("SELECT COUNT(*) FROM track WHERE album_id = 10", [], |r| {
+                r.get(0)
+            })
+            .db()?;
+        assert_eq!(linked, 3);
+        let credits: i64 = conn
+            .query_row("SELECT COUNT(*) FROM album_artist", [], |r| r.get(0))
+            .db()?;
+        assert_eq!(credits, 1);
+        let has_index: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_album_group_title'",
+                [],
+                |r| r.get(0),
+            )
+            .db()?;
+        assert_eq!(has_index, 1);
         Ok(())
     }
 }

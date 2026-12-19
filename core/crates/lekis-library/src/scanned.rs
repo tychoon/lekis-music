@@ -223,14 +223,11 @@ impl Library {
             for slice in &slices {
                 let t = &slice.tags;
                 let artist_line = t.artists.join(" / ");
-                let album_artist_line = if t.album_artists.is_empty() {
-                    artist_line.clone()
-                } else {
-                    t.album_artists.join(" / ")
-                };
+                let album_artist_line = display_album_artist(&t.album_artists, &artist_line);
+                let group_key = album_group_key(source_id, &audio_path);
                 let album_id = match &t.album {
                     Some(title) if !title.trim().is_empty() => {
-                        Some(upsert_album(&tx, title, &album_artist_line, t.year, now)?)
+                        Some(upsert_album(&tx, &group_key, title, &album_artist_line, t.year, now)?)
                     }
                     _ => None,
                 };
@@ -880,14 +877,11 @@ impl Library {
             let replaygain_json = serde_json::to_string(&tags.replaygain).map_err(json_err)?;
             let quality_badge = tags.audio.as_ref().map(AudioProps::quality_badge);
             let artist_line = tags.artists.join(" / ");
-            let album_artist_line = if tags.album_artists.is_empty() {
-                artist_line.clone()
-            } else {
-                tags.album_artists.join(" / ")
-            };
+            let album_artist_line = display_album_artist(&tags.album_artists, &artist_line);
+            let group_key = album_group_key(source_id, &path);
             let album_id = match &tags.album {
                 Some(title) if !title.trim().is_empty() => {
-                    Some(upsert_album(&tx, title, &album_artist_line, tags.year, now)?)
+                    Some(upsert_album(&tx, &group_key, title, &album_artist_line, tags.year, now)?)
                 }
                 _ => None,
             };
@@ -1190,15 +1184,12 @@ fn upsert_one(tx: &Transaction<'_>, f: &ScannedFile) -> Result<UpsertOutcome> {
         .db()?;
 
     let artist_line = t.artists.join(" / ");
-    let album_artist_line = if t.album_artists.is_empty() {
-        artist_line.clone()
-    } else {
-        t.album_artists.join(" / ")
-    };
+    let album_artist_line = display_album_artist(&t.album_artists, &artist_line);
+    let group_key = album_group_key(f.source_id, &f.path);
 
     let album_id = match &t.album {
         Some(title) if !title.trim().is_empty() => {
-            Some(upsert_album(tx, title, &album_artist_line, t.year, now)?)
+            Some(upsert_album(tx, &group_key, title, &album_artist_line, t.year, now)?)
         }
         _ => None,
     };
@@ -1313,12 +1304,12 @@ fn upsert_one(tx: &Transaction<'_>, f: &ScannedFile) -> Result<UpsertOutcome> {
 
     // 写入专辑艺人关联（LIB-06：区分专辑艺人 / 参与艺人）。
     if let Some(aid) = album_id {
-        let album_artist_names = if t.album_artists.is_empty() {
+        let credits = if t.album_artists.is_empty() {
             &t.artists
         } else {
             &t.album_artists
         };
-        for (pos, name) in album_artist_names.iter().enumerate() {
+        for (pos, name) in credits.iter().enumerate() {
             let artist_id = upsert_artist(tx, name)?;
             tx.execute(
                 "INSERT OR IGNORE INTO album_artist (album_id, artist_id, position)
@@ -1378,19 +1369,42 @@ fn upsert_artist(tx: &Transaction<'_>, name: &str) -> Result<i64> {
     .db()
 }
 
+/// 专辑身份键：同一音源、同一目录、同一专辑名 → 同一张专辑。
+/// 目录取文件相对路径的父目录，根目录为空串；远端源由 `remote.rs` 自行生成。
+fn album_group_key(source_id: SourceId, path: &str) -> String {
+    let dir = path.rsplit_once('/').map_or("", |(dir, _)| dir);
+    format!("{}:{}", source_id.0, dir)
+}
+
+/// 专辑艺人显示文字：没有 ALBUMARTIST 标签时沿用单曲艺人（保持原有的显示与搜索语义）。
+/// 专辑身份不再由它决定，见 [`album_group_key`]。
+fn display_album_artist(album_artists: &[String], track_artist_line: &str) -> String {
+    if album_artists.is_empty() {
+        track_artist_line.to_owned()
+    } else {
+        album_artists.join(" / ")
+    }
+}
+
 fn upsert_album(
     tx: &Transaction<'_>,
+    group_key: &str,
     title: &str,
     artist_line: &str,
     year: Option<i32>,
     now: i64,
 ) -> Result<i64> {
+    // 旧库残留的 UNIQUE (title_norm, artist_norm) 无法用 ALTER TABLE 删除，且新身份键
+    // (group_key, title_norm) 允许不同目录存在同名专辑。给 artist_norm 附上分组键后缀，
+    // 既不影响按艺人排序（'|' 只在同艺人时区分目录），又保证新旧约束互不冲突。
+    let artist_norm = format!("{}|{}", norm_key(artist_line), group_key);
     tx.query_row(
-        "INSERT INTO album (title, sort_title, title_norm, artist_line, artist_norm, year, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (title_norm, artist_norm) DO UPDATE SET year = COALESCE(album.year, excluded.year)
+        "INSERT INTO album (group_key, title, sort_title, title_norm, artist_line, artist_norm, year, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (group_key, title_norm) DO UPDATE SET
+           year = COALESCE(album.year, excluded.year)
          RETURNING id",
-        params![title, sort_key(title), norm_key(title), artist_line, norm_key(artist_line), year, now],
+        params![group_key, title, sort_key(title), norm_key(title), artist_line, artist_norm, year, now],
         |r| r.get(0),
     )
     .db()
@@ -1676,6 +1690,81 @@ mod tests {
             })
             .await?;
         assert!(lib.scannable_files(other).await?.is_empty());
+        Ok(())
+    }
+
+    /// 无 ALBUMARTIST 的合辑曲目（每首艺人不同），不应被拆成「一首歌一张专辑」。
+    fn compilation_track(
+        source_id: SourceId,
+        path: &str,
+        title: &str,
+        artist: &str,
+        album: &str,
+    ) -> ScannedFile {
+        let mut file = sample(source_id, path, title);
+        file.tags.artists = vec![artist.into()];
+        file.tags.album = Some(album.into());
+        file.tags.album_artists.clear();
+        file
+    }
+
+    #[tokio::test]
+    async fn album_identity_groups_by_folder_and_title() -> Result<()> {
+        let lib = temp_library("album-group")?;
+        let source_id = lib
+            .add_source(SourceConfig {
+                id: None,
+                kind: SourceKind::Local,
+                name: "Music".into(),
+                addresses: vec!["/music".into()],
+                root_path: String::new(),
+                credential_ref: None,
+                options: BTreeMap::new(),
+                enabled: true,
+            })
+            .await?;
+        lib.upsert_scanned(vec![
+            compilation_track(source_id, "Comp/01.mp3", "A", "Artist A", "Misc"),
+            compilation_track(source_id, "Comp/02.mp3", "B", "Artist B", "Misc"),
+            compilation_track(source_id, "Comp/03.mp3", "C", "Artist C", "Misc"),
+            compilation_track(source_id, "Other/01.mp3", "D", "Artist D", "Misc"),
+        ])
+        .await?;
+
+        let albums = lib.list_albums(TrackSort::Title, 0, 20).await?;
+        assert_eq!(albums.len(), 2, "同目录同名合并，不同目录同名分开");
+        assert!(albums.iter().any(|a| a.track_count == 3));
+        assert!(albums.iter().any(|a| a.track_count == 1));
+        Ok(())
+    }
+
+    /// 真专辑里少数曲目带 feat. / 显式 ALBUMARTIST，其余没有 → 仍应是同一张专辑。
+    #[tokio::test]
+    async fn mixed_album_artists_stay_in_one_album() -> Result<()> {
+        let lib = temp_library("album-artist-upgrade")?;
+        let source_id = lib
+            .add_source(SourceConfig {
+                id: None,
+                kind: SourceKind::Local,
+                name: "Music".into(),
+                addresses: vec!["/music".into()],
+                root_path: String::new(),
+                credential_ref: None,
+                options: BTreeMap::new(),
+                enabled: true,
+            })
+            .await?;
+        let mut first = compilation_track(source_id, "Album/01.mp3", "A", "Guest", "Real Album");
+        lib.upsert_scanned(vec![first.clone()]).await?;
+        first.tags.title = "B".into();
+        first.tags.artists = vec!["Main Artist".into()];
+        first.tags.album_artists = vec!["Main Artist".into()];
+        first.path = "Album/02.mp3".into();
+        lib.upsert_scanned(vec![first]).await?;
+
+        let albums = lib.list_albums(TrackSort::Title, 0, 20).await?;
+        assert_eq!(albums.len(), 1, "专辑艺人标注不一致不应拆成两张");
+        assert_eq!(albums[0].track_count, 2);
         Ok(())
     }
 }

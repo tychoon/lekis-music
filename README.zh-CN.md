@@ -22,8 +22,8 @@
 ## 本 Fork：Touch Bar 歌词版
 
 > **本仓库是 [`aoxzh/lekis-music`](https://github.com/aoxzh/lekis-music) v1.3.1 的 fork。**
-> 原版的全部能力——Rust 音频核心、NAS / 媒体服务器、歌词、插件等——**完全未改动**。
-> **唯一新增的功能**是 macOS Touch Bar 上的歌词条与播放控制。
+> 原版的全部能力——Rust 音频核心、NAS / 媒体服务器、歌词、插件等——**全部保留**。
+> **主要新增** macOS Touch Bar 上的歌词条与播放控制；另修复了原版两个问题（非 UTF-8 歌词乱码、同一专辑被拆成多张）。详见下文。
 > **[在本 fork 的 Releases 下载 DMG](https://github.com/tychoon/lekis-music/releases/latest)**
 
 ### 在原版基础上加了什么
@@ -35,11 +35,16 @@
 | Flutter / Dart | 新增 `app/lib/src/platform/touch_bar.dart`（歌词行选取、播放状态、动作处理），`app_shell.dart` 挂上 `TouchBarRuntimeHost` |
 | 测试 | 新增 `app/test/touch_bar_lyrics_test.dart`，覆盖无歌词回退、行选取、倍速搜索显示 |
 | 歌词编码修复 | `core/crates/lekis-core/src/lyrics_local.rs` 改用 `chardetng` + `encoding_rs` 识别 GB18030/GBK、Big5、Shift_JIS 侧车，不再做有损 UTF-8 解码；`services/library/enrich.rs` 自动修复已缓存的乱码歌词。详见下文 |
+| 专辑分组修复 | `core/crates/lekis-library` 把专辑身份从「专辑名 + 回退的单曲艺人」改为「**音源 + 目录 + 专辑名**」；迁移 `0019_album_group_key.sql` 自动合并旧库里重复的专辑行。详见下文 |
 | 仅构建相关 | macOS 改用 CocoaPods 构建（`Podfile`、`Podfile.lock`、xcconfig / workspace / pbxproj / xcscheme 清理）并在项目级设置 `enable-swift-package-manager: false`，因为构建机 macOS 27 上 `sandbox-exec` 被系统禁用。**未改动生成的桥接代码。** |
 
 ### 粤语 / 繁体歌词乱码修复
 
 原版对非 UTF-8 的 LRC / TXT 侧车一律用 `String::from_utf8_lossy` 解码，导致 **GBK/GB18030 与 Big5** 编码的汉字全部变成 U+FFFD 替换字符（「锟斤拷」/ 方块），应用内歌词窗口和 Touch Bar 都会显示乱码。粤语、繁体歌曲最容易中招，因为港台老 LRC 多用这些编码。本 fork 用 `chardetng` + `encoding_rs` 探测编码并严格解码（与项目 CUE 解析器同款方案），不插入替换字符；若**已缓存**的侧车歌词里含替换字符，核心会清掉这首的旧缓存并用修复后的解码重读侧车，已有曲库自动恢复，**无需重新扫描或手动清理数据库**。
+
+### 专辑分组修复（同一专辑被拆成多张）
+
+原版用 `(title_norm, artist_norm)` 作为专辑身份，且缺 `ALBUMARTIST` 标签时**回退用单曲艺人**当专辑艺人。当文件都在同一目录、专辑标签是合辑 / 分类名（`Misc`、`杂锦`、`Classical`、`Man Ray`…），或一张真专辑里少数曲目带 `feat.` 署名时，同一张专辑就会被拆成几十张「一首歌一张专辑」。本 fork 改为按 **`(group_key, title_norm)`** 识别专辑，`group_key` = 音源 ID + 文件相对目录（远端音源为 `remote:<音源 ID>`）；不同目录或不同音源的同名专辑仍各自独立，原有的艺人显示与搜索语义不变。迁移 `0019_album_group_key.sql` 会在首次启动时自动合并已有曲库中的重复专辑行，并重定向曲目、专辑艺人关联、远端映射与增强候选，**无需重新扫描**。
 
 ### 功能特性
 
@@ -59,7 +64,7 @@
 | **系统设置** | 「键盘 → 触控栏显示」需允许 App 内容（`appWithControlStrip` / `app`）；设为**「仅功能键」**时歌词条不会出现 |
 | **已知限制** | 跨 App 常驻依赖未公开 SPI，已做运行时探测与降级，但未来 macOS 升级可能使其失效 |
 
-构建工具链：Flutter 3.50.3 / Dart 3.14.3 + rustup stable Rust；`flutter analyze` 零问题，637 项测试全部通过。
+构建工具链：Flutter 3.50.3 / Dart 3.14.3 + rustup stable Rust；`flutter analyze` 零问题，637 项 Flutter 测试、118 项 `lekis-library` 与 189 项 `lekis-core` Rust 单测全部通过。
 
 ---
 

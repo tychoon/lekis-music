@@ -22,8 +22,8 @@
 ## This Fork: Touch Bar Lyrics Edition
 
 > **This repository is a fork of [`aoxzh/lekis-music`](https://github.com/aoxzh/lekis-music) v1.3.1.**
-> Everything from upstream — the Rust audio core, NAS / media-server support, lyrics, plugins — is unchanged.
-> The **only functional addition** is a macOS Touch Bar bar showing the current lyric line plus playback controls.
+> Everything from upstream — the Rust audio core, NAS / media-server support, lyrics, plugins — is retained.
+> The **main addition** is a macOS Touch Bar bar showing the current lyric line plus playback controls; two upstream issues are also fixed (garbled non-UTF-8 lyrics and one album shown as many). See below.
 > **[Download the DMG from this fork's Releases](https://github.com/tychoon/lekis-music/releases/latest)**
 
 ### What was added on top of upstream
@@ -35,11 +35,16 @@
 | Flutter / Dart | New `app/lib/src/platform/touch_bar.dart` (lyric line selection, playback state, action handling), with `TouchBarRuntimeHost` mounted in `app_shell.dart` |
 | Tests | `app/test/touch_bar_lyrics_test.dart` covers lyric fallback, line selection and speed-search display |
 | Lyric encoding fix | `core/crates/lekis-core/src/lyrics_local.rs` now detects GB18030/GBK, Big5 and Shift_JIS sidecars (`chardetng` + `encoding_rs`) instead of lossy UTF-8 decoding; `services/library/enrich.rs` auto-repairs already-cached garbled lyrics. See below. |
+| Album grouping fix | `core/crates/lekis-library` now identifies an album by **source + folder + album title** instead of album title + (fallback) track artist; migration `0019_album_group_key.sql` merges duplicate album rows in existing libraries. See below. |
 | Build only | macOS build switched to CocoaPods (`Podfile`, `Podfile.lock`, xcconfig / workspace / pbxproj / xcscheme cleanup) plus project-level `enable-swift-package-manager: false`, because `sandbox-exec` is disabled on the macOS 27 build host. **No generated bridge code was touched.** |
 
 ### Garbled lyrics fix (Cantonese / Traditional Chinese sidecars)
 
 Upstream decoded every non-UTF-8 LRC / TXT sidecar with `String::from_utf8_lossy`, so **GBK/GB18030 and Big5** Chinese became U+FFFD replacement characters ("锟斤拷" / tofu blocks) — in the app's lyrics view as well as in the Touch Bar. Cantonese and Traditional-Chinese songs are hit most often because older LRC files from Hong Kong / Taiwan use those encodings. This fork detects the encoding with `chardetng` + `encoding_rs` (the same approach as the project's CUE parser) and strictly decodes without replacement. If an **already cached** sidecar lyric contains replacement characters, the core clears that track's stale cache and re-reads the sidecar with the fixed decoder, so existing libraries heal automatically — no rescan or manual database cleanup needed.
+
+### Album grouping fix (one album shown as many)
+
+Upstream used `(title_norm, artist_norm)` as the album identity and fell back to the **individual track artist** when the `ALBUMARTIST` tag was missing. In libraries where files share one folder and the album tag is a compilation / category name (`Misc`, `杂锦`, `Classical`, `Man Ray`, …), or where a few tracks on a real album carry `feat.` credits, this splits one album into dozens of one-track "albums". This fork keys albums on **`(group_key, title_norm)`**, where `group_key` is the source ID plus the file's relative folder (remote sources use `remote:<source id>`). Albums with the same name in different folders or sources stay separate, and the existing artist display / search behaviour is untouched. Migration `0019_album_group_key.sql` merges duplicate album rows in an existing library on first launch and redirects every track, artist credit, remote mapping and enrichment candidate — **no rescan needed**.
 
 ### Features
 
@@ -59,7 +64,7 @@ Upstream decoded every non-UTF-8 LRC / TXT sidecar with `String::from_utf8_lossy
 | **System setting** | Keyboard → "Touch Bar shows" must allow app content (`appWithControlStrip` / `app`). With **"Function Keys only"** the bar cannot appear. |
 | **Known limitation** | Cross-app persistence relies on an undocumented SPI; it is probed at runtime with a graceful fallback, but a future macOS update may disable it. |
 
-Build toolchain: Flutter 3.50.3 / Dart 3.14.3 and rustup stable Rust. `flutter analyze` is clean and all 637 tests pass.
+Build toolchain: Flutter 3.50.3 / Dart 3.14.3 and rustup stable Rust. `flutter analyze` is clean; 637 Flutter tests, 118 `lekis-library` and 189 `lekis-core` Rust tests pass.
 
 ---
 
